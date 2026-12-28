@@ -326,6 +326,9 @@ func (t *writeFileTool) Plan(args map[string]any) (*Plan, error) {
 		Title:   title,
 		Preview: UnifiedDiff(old, content, 3),
 		Run: func(ctx context.Context) (string, error) {
+			if err := unchangedSincePlan(abs, rel, old, exists); err != nil {
+				return "", err
+			}
 			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 				return "", err
 			}
@@ -420,12 +423,32 @@ func (t *editFileTool) Plan(args map[string]any) (*Plan, error) {
 		Title:   fmt.Sprintf("%s(%s) +%d -%d", NameEditFile, rel, added, removed),
 		Preview: UnifiedDiff(content, updated, 3),
 		Run: func(ctx context.Context) (string, error) {
+			if err := unchangedSincePlan(abs, rel, content, true); err != nil {
+				return "", err
+			}
 			if err := writeFile(t.opts, abs, []byte(updated)); err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("Файл %s изменён (добавлено строк: %d, удалено: %d).", rel, added, removed), nil
 		},
 	}, nil
+}
+
+// unchangedSincePlan отказывает, если файл изменился после показа
+// предпросмотра: пока висел вопрос, его мог править человек или другой
+// процесс, и запись по старому снимку молча затёрла бы эту правку (этап 136,
+// А3). existed и before — каким файл был при Plan.
+func unchangedSincePlan(abs, rel, before string, existed bool) error {
+	data, err := os.ReadFile(abs)
+	switch {
+	case err == nil && existed && string(data) == before:
+		return nil
+	case errors.Is(err, fs.ErrNotExist) && !existed:
+		return nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return fmt.Errorf("файл %s изменился после показа изменений: ничего не записано, прочитай его заново", rel)
 }
 
 // writeFile записывает файл по просьбе модели так, что сбой посреди записи

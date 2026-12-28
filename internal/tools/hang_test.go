@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Cyber-Watcher/ollchat/internal/permissions"
 )
@@ -60,6 +61,70 @@ func TestBashReturnsDespiteSurvivingGrandchild(t *testing.T) {
 		t.Logf("вернулось за %s: %v", elapsed.Round(time.Millisecond), err)
 	case <-time.After(15 * time.Second):
 		t.Fatal("ЗАВИСАНИЕ: runCommand не вернулся — дефект воспроизвёлся снова")
+	}
+}
+
+// TestBashLargeOutputKeepsBothEnds — вывод больше предела (этап 136, Б1).
+// Прежняя реализация читала из трубы предел плюс 4096 байт и бросала читать:
+// команда вставала на записи до таймаута, а при меньшем объёме модель получала
+// только начало, без причины в конце и с неверным размером в пометке.
+func TestBashLargeOutputKeepsBothEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, header string
+		total                 int
+		fails                 bool
+	}{
+		// 78894 байта: больше предела, но меньше порога зависания.
+		{name: "чуть больше предела", command: "seq 15000; echo ПРИЧИНА-В-КОНЦЕ",
+			header: "Код возврата: 0", total: 78894},
+		// 588895 байт: прежде — «прервана по таймауту».
+		{name: "много больше предела", command: "seq 100000; echo ПРИЧИНА-В-КОНЦЕ",
+			header: "Код возврата: 0", total: 588895},
+		{name: "код возврата цел", command: "seq 100000; echo ПРИЧИНА-В-КОНЦЕ; exit 3",
+			header: "Код возврата: 3", total: 588895},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _ := hangTestOptions(t)
+			total := tc.total + len("ПРИЧИНА-В-КОНЦЕ\n")
+
+			out, err := runCommand(context.Background(), tc.command, opts, 10*time.Second)
+			if err != nil {
+				t.Fatalf("команда обязана завершиться сама: %v", err)
+			}
+			if !strings.HasPrefix(out, tc.header) {
+				t.Errorf("нет кода возврата: %q", out[:min(len(out), 80)])
+			}
+			if !strings.Contains(out, "\n1\n2\n3\n") {
+				t.Error("потеряно начало вывода")
+			}
+			if !strings.HasSuffix(strings.TrimRight(out, "\n"), "ПРИЧИНА-В-КОНЦЕ") {
+				t.Errorf("потерян конец вывода: %q", out[max(0, len(out)-120):])
+			}
+			want := fmt.Sprintf("из %d байт", total)
+			if !strings.Contains(out, "[вывод обрезан: ") || !strings.Contains(out, want) {
+				t.Errorf("нет пометки об обрезке с настоящим размером %q", want)
+			}
+			if len(out) > 64*1024+512 {
+				t.Errorf("ответ больше предела: %d байт", len(out))
+			}
+		})
+	}
+}
+
+// TestBashLargeOutputStaysValidUTF8 — разрез приходится на середину русской
+// буквы и в начале, и в конце; обе половины обязаны остаться целыми.
+func TestBashLargeOutputStaysValidUTF8(t *testing.T) {
+	opts, _ := hangTestOptions(t)
+	opts.MaxOutputKB = 1
+
+	// «x» сдвигает чётность: двухбайтовые буквы не совпадают с границей разреза.
+	out, err := runCommand(context.Background(),
+		"printf x; for i in $(seq 200); do printf 'щщщщщщщщщщ'; done; printf y", opts, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(out) {
+		t.Fatal("после обрезки строка перестала быть корректной UTF-8")
 	}
 }
 

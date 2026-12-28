@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Cyber-Watcher/ollchat/internal/ollama"
 	"github.com/Cyber-Watcher/ollchat/internal/permissions"
@@ -163,10 +163,11 @@ func runCommand(ctx context.Context, command string, opts Options, timeout time.
 
 	outCh := make(chan string, 1)
 	go func() {
-		var buf bytes.Buffer
-		// Читаем с запасом к пределу вывода: обрезка ниже сделает остальное.
-		limit := int64(opts.MaxOutputKB)*1024 + 4096
-		_, _ = io.Copy(&buf, io.LimitReader(pr, limit))
+		// Читаем до конца, а не «сколько покажем»: брошенная труба останавливает
+		// команду на записи, и она висит до таймаута (этап 136, Б1). Лишнее не
+		// копится — headTail держит начало и конец.
+		buf := newHeadTail(opts.MaxOutputKB * 1024)
+		_, _ = io.Copy(buf, pr)
 		outCh <- buf.String()
 	}()
 
@@ -200,12 +201,14 @@ func runCommand(ctx context.Context, command string, opts Options, timeout time.
 		}
 	}
 
+	// text уже уложен в предел (headTail): второй раз его не режут — повторная
+	// обрезка «только начало» отняла бы конец с причиной.
 	if killed {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return opts.truncate(text), fmt.Errorf(
-				"команда прервана по таймауту %s (дерево процессов снято)", timeout)
+			return text, fmt.Errorf(
+				"команда прервана по таймауту %s (дерево процессов снято). %s", timeout, OutcomeUnknownNote)
 		}
-		return opts.truncate(text), fmt.Errorf("выполнение прервано пользователем (дерево процессов снято)")
+		return text, fmt.Errorf("выполнение прервано пользователем (дерево процессов снято)")
 	}
 
 	var header string
@@ -213,13 +216,13 @@ func runCommand(ctx context.Context, command string, opts Options, timeout time.
 		var ee *exec.ExitError
 		if errors.As(runErr, &ee) {
 			if isolated && bwrapFailed(ee.ExitCode(), text) {
-				return opts.truncate(text), fmt.Errorf("bwrap не смог запустить команду в изоляции, "+
+				return text, fmt.Errorf("bwrap не смог запустить команду в изоляции, "+
 					"она не выполнялась (без изоляции команды не запускаются): %s",
 					strings.TrimSpace(strings.SplitN(text, "\n", 2)[0]))
 			}
 			header = fmt.Sprintf("Код возврата: %d (за %s)\n\n", ee.ExitCode(), elapsed.Round(time.Millisecond))
 		} else {
-			return opts.truncate(text), runErr
+			return text, runErr
 		}
 	} else {
 		header = fmt.Sprintf("Код возврата: 0 (за %s)\n\n", elapsed.Round(time.Millisecond))
@@ -228,7 +231,63 @@ func runCommand(ctx context.Context, command string, opts Options, timeout time.
 	if strings.TrimSpace(text) == "" {
 		text = "(команда не вывела ничего)"
 	}
-	return opts.truncate(header + text), nil
+	return header + text, nil
+}
+
+// headTail принимает весь вывод команды, а держит в памяти только начало и
+// конец: причина сбоя у сборки и тестов обычно последней строкой (этап 136, Б1;
+// «saves the full output to a temp file, and gives the model a preview plus the
+// path», «Harness Patterns for Agentic AI», 2026, разд. 4).
+type headTail struct {
+	head, tail       []byte
+	headMax, tailMax int
+	total            int
+}
+
+// newHeadTail делит предел пополам между началом и концом; limit ≤ 0 — без
+// обрезки, как у Truncate.
+func newHeadTail(limit int) *headTail {
+	return &headTail{headMax: limit / 2, tailMax: limit - limit/2}
+}
+
+func (h *headTail) Write(p []byte) (int, error) {
+	n := len(p)
+	h.total += n
+	if h.headMax <= 0 {
+		h.head = append(h.head, p...)
+		return n, nil
+	}
+	if free := h.headMax - len(h.head); free > 0 {
+		free = min(free, len(p))
+		h.head = append(h.head, p[:free]...)
+		p = p[free:]
+	}
+	h.tail = append(h.tail, p...)
+	// Сдвиг не на каждый кусок, а когда хвост вырос вдвое.
+	if len(h.tail) > 2*h.tailMax {
+		h.tail = append(h.tail[:0], h.tail[len(h.tail)-h.tailMax:]...)
+	}
+	return n, nil
+}
+
+// String — вывод целиком, если он уложился в предел; иначе начало, пометка с
+// настоящим размером и конец. Разрезы — по границам символов UTF-8.
+func (h *headTail) String() string {
+	if h.headMax <= 0 || h.total <= h.headMax+h.tailMax {
+		return string(h.head) + string(h.tail)
+	}
+	head, tail := h.head, h.tail[max(0, len(h.tail)-h.tailMax):]
+	for len(head) > 0 {
+		if r, size := utf8.DecodeLastRune(head); r != utf8.RuneError || size > 1 {
+			break
+		}
+		head = head[:len(head)-1]
+	}
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return fmt.Sprintf("%s\n\n[вывод обрезан: пропущена середина, показано %d из %d байт]\n\n%s",
+		head, len(head)+len(tail), h.total, tail)
 }
 
 // secretMarks — части имён переменных окружения, по которым видно секрет.

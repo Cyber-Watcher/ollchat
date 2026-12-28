@@ -154,7 +154,8 @@ func (c *Conversation) Older(keep int) []ollama.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cut := c.cutIndex(keep)
-	return append([]ollama.Message(nil), c.messages[:cut]...)
+	// Срез уходит модели на сводку — брошенные вызовы получают ответы и здесь.
+	return appendAnswered(nil, c.messages[:cut])
 }
 
 // CompactWith заменяет старые сообщения сводкой, оставляя keep последних.

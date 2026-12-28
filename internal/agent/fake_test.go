@@ -107,6 +107,75 @@ func TestFakeToolCallRoundTrip(t *testing.T) {
 	}
 }
 
+// Этап 136, А1: ход прерван, когда ответ модели с двумя вызовами уже в истории.
+// Следующий запрос обязан нести ответ на КАЖДЫЙ вызов, до реплики человека, а
+// сама история прерванным ходом не дописывается.
+func TestFakeCancelledCallsAreAnsweredInRequest(t *testing.T) {
+	calls := []ollama.ToolCall{
+		{ID: "a", Function: ollama.ToolCallFunc{Name: tools.NameBash, Arguments: map[string]any{"command": "touch a"}}},
+		{ID: "b", Function: ollama.ToolCallFunc{Name: tools.NameBash, Arguments: map[string]any{"command": "touch b"}}},
+	}
+	f := &fakeChat{turns: [][]ollama.Event{{
+		{Kind: ollama.EventToolCalls, ToolCalls: calls},
+		{Kind: ollama.EventDone, Stats: ollama.Stats{DoneReason: "stop"}},
+	}}}
+	r := fakeRunner(t, f)
+	conv := session.New("")
+	conv.Append(ollama.Message{Role: ollama.RoleUser, Content: "вопрос"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for ev := range r.Run(ctx, conv) {
+		if ev.Kind == EventToolConfirm {
+			cancel()
+		}
+	}
+	conv.Append(ollama.Message{Role: ollama.RoleUser, Content: "дальше"})
+
+	req := conv.Request()
+	var got []string
+	for _, m := range req {
+		got = append(got, string(m.Role)+":"+m.ToolCallID)
+	}
+	want := "user:,assistant:,tool:a,tool:b,user:"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("порядок сообщений запроса %q, ждали %q", strings.Join(got, ","), want)
+	}
+	if !strings.Contains(req[2].Content, session.InterruptedToolResult) {
+		t.Errorf("ответ на прерванный вызов: %q", req[2].Content)
+	}
+	if n := conv.Len(); n != 3 {
+		t.Errorf("история дописана после прерывания: сообщений %d, ждали 3", n)
+	}
+	// Сводка сжатия берёт срез истории, а не Request: пары целы и в нём.
+	if older := conv.Older(1); len(older) != 4 {
+		t.Errorf("в срезе для сводки сообщений %d, ждали 4 (вопрос, вызовы, два ответа)", len(older))
+	}
+}
+
+// Этап 136, А4: ни текста, ни вызовов — человеку об этом сказано, а не
+// «ход закончен» молча.
+func TestFakeEmptyAnswerIsReported(t *testing.T) {
+	f := &fakeChat{turns: [][]ollama.Event{{
+		{Kind: ollama.EventDone, Stats: ollama.Stats{DoneReason: "stop"}},
+	}}}
+	r := plainRunner(f, 0)
+	conv := session.New("")
+	conv.Append(ollama.Message{Role: ollama.RoleUser, Content: "вопрос"})
+	var notices []string
+	done := false
+	for ev := range r.Run(context.Background(), conv) {
+		switch ev.Kind {
+		case EventNotice:
+			notices = append(notices, ev.Text)
+		case EventTurnDone:
+			done = true
+		}
+	}
+	if !done || len(notices) != 1 || notices[0] != emptyAnswerNotice {
+		t.Fatalf("ход закончен %v, уведомления %q", done, notices)
+	}
+}
+
 // Правило deny: вопрос не задаётся, вызов считается отклонённым, модель
 // получает объяснение и продолжает.
 func TestFakeDeniedCall(t *testing.T) {

@@ -437,9 +437,15 @@ func (r *Runner) run(ctx context.Context, conv *session.Conversation, out chan<-
 		cut := res.stats.DoneReason == doneLength
 		if len(toolCalls) == 0 {
 			reason = steplog.TurnAnswer
-			if cut {
+			switch {
+			case cut:
 				reason = steplog.TurnLength
 				if !emit(ctx, out, Event{Kind: EventNotice, Text: lengthNotice}) {
+					return
+				}
+			case strings.TrimSpace(content.String()) == "":
+				reason = steplog.TurnEmpty
+				if !emit(ctx, out, Event{Kind: EventNotice, Text: emptyAnswerNotice}) {
 					return
 				}
 			}
@@ -628,6 +634,11 @@ const doneLength = "length"
 // lengthNotice — что сказать человеку об оборванном ответе.
 const lengthNotice = "Ответ модели оборван пределом длины вывода (num_predict): дальше она не писала. " +
 	"Поднять предел: options.num_predict в настройках сервера; -1 — без предела."
+
+// emptyAnswerNotice — пустой ответ без вызовов: провайдеры такие присылают, и
+// без этой строки ход выглядел бы законченным (этап 136, А4).
+const emptyAnswerNotice = "Модель вернула пустой ответ: ни текста, ни вызовов инструментов. " +
+	"Повторить вопрос — /retry."
 
 // lengthToolResult — что получает модель вместо результата недописанного вызова.
 const lengthToolResult = "Вызов не выполнен: твой ответ оборван пределом длины вывода, " +

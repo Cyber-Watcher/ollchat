@@ -72,6 +72,7 @@ const (
 	TurnAnswer    = "answer"    // модель ответила без вызова инструментов
 	TurnLimit     = "limit"     // упёрся в agent.max_iterations
 	TurnLength    = "length"    // ответ оборван пределом вывода (num_predict)
+	TurnEmpty     = "empty"     // ни текста, ни вызовов инструментов
 	TurnCancelled = "cancelled" // ход снят (Esc, закрытие)
 	TurnError     = "error"     // сбой сервера или обмена
 )

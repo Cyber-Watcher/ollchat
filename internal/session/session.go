@@ -68,6 +68,12 @@ func (c *Conversation) Messages() []ollama.Message {
 	return append([]ollama.Message(nil), c.messages...)
 }
 
+// InterruptedToolResult — ответ за вызов, оставшийся без ответа: ход прерван
+// (Esc, отмена), и неизвестно, успел ли инструмент что-то сделать.
+const InterruptedToolResult = "Ход прерван, результата этого вызова нет. " +
+	"Он мог не начаться, а мог выполниться частично или полностью: " +
+	"если он что-то меняет, сначала проверь состояние и не повторяй вслепую."
+
 // Request собирает сообщения для отправки: системный промпт плюс история.
 func (c *Conversation) Request() []ollama.Message {
 	return c.RequestAt(time.Now())
@@ -83,7 +89,44 @@ func (c *Conversation) RequestAt(now time.Time) []ollama.Message {
 	if sys := c.systemFor(now); sys != "" {
 		out = append(out, ollama.Message{Role: ollama.RoleSystem, Content: sys})
 	}
-	return append(out, c.messages...)
+	return appendAnswered(out, c.messages)
+}
+
+// appendAnswered дописывает историю в out, доставляя ответ каждому вызову
+// инструмента, оставшемуся без него (ход прерван). Сообщение с вызовами и
+// ответы на них идут вместе или не идут вовсе: на сироту сервер отвечает
+// отказом на каждый следующий запрос, а модель не знает, выполнился ли вызов
+// (этап 136, А1). Сама история не меняется — прерванный ход в неё не пишет.
+//
+// Ответ сопоставляется вызову по ID; где ID нет (Ollama), — по порядку.
+func appendAnswered(out, history []ollama.Message) []ollama.Message {
+	for i := 0; i < len(history); i++ {
+		m := history[i]
+		out = append(out, m)
+		if m.Role != ollama.RoleAssistant || len(m.ToolCalls) == 0 {
+			continue
+		}
+		answered := map[string]bool{}
+		n := 0
+		for i+1 < len(history) && history[i+1].Role == ollama.RoleTool {
+			i++
+			out = append(out, history[i])
+			answered[history[i].ToolCallID] = true
+			n++
+		}
+		for j, call := range m.ToolCalls {
+			if call.ID != "" && answered[call.ID] || call.ID == "" && j < n {
+				continue
+			}
+			out = append(out, ollama.Message{
+				Role:       ollama.RoleTool,
+				ToolName:   call.Function.Name,
+				ToolCallID: call.ID,
+				Content:    InterruptedToolResult,
+			})
+		}
+	}
+	return out
 }
 
 // Len возвращает число сообщений в истории.

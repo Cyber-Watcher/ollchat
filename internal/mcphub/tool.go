@@ -102,7 +102,11 @@ func (t *extTool) call(ctx context.Context, args map[string]any) (string, []stri
 		t.hub.refreshAfterCall(ctx, t.srv, c)
 	}
 	if err != nil {
-		return t.limit(err.Error()), nil, fmt.Errorf("сервер MCP %s: вызов %s не удался (%s)", t.srv.name, t.e.remote, errKind(err))
+		note := ""
+		if mayHaveRun(err) {
+			note = ". " + tools.OutcomeUnknownNote
+		}
+		return t.limit(err.Error()), nil, fmt.Errorf("сервер MCP %s: вызов %s не удался (%s)%s", t.srv.name, t.e.remote, errKind(err), note)
 	}
 	imgs, notes := serverImages(res.Images)
 	text := res.Text
@@ -209,6 +213,16 @@ func sniffImage(data string) string {
 
 // limit — предел вывода agent.max_output_kb, как у встроенных инструментов.
 func (t *extTool) limit(s string) string { return tools.Truncate(s, t.hub.maxOutKB*1024) }
+
+// mayHaveRun — мог ли вызов выполниться на сервере, хотя ответа нет. Явный
+// отказ (ошибка протокола, ключ, ревизия) значит «не выполнялся»; срок, обрыв
+// и прочая ошибка обмена — неизвестно (этап 136, А2).
+func mayHaveRun(err error) bool {
+	var rpc *mcpclient.RPCError
+	return !errors.As(err, &rpc) &&
+		!errors.Is(err, mcpclient.ErrUnauthorized) &&
+		!errors.Is(err, mcpclient.ErrRevision)
+}
 
 // errKind — род ошибки своими словами, без текста сервера.
 func errKind(err error) string {

@@ -133,6 +133,36 @@ func connected(t *testing.T, cfg *config.Config) (*Hub, *tools.Registry) {
 	return h, reg
 }
 
+// Этап 136, А2: сервер не успел ответить за срок — действие могло выполниться,
+// и модели это сказано; явный отказ самого инструмента такой пометки не несёт.
+func TestCallTimeoutSaysOutcomeUnknown(t *testing.T) {
+	release := make(chan struct{})
+	svc := startService(t, tool("echo", "молчит", func(map[string]any) (string, error) {
+		<-release
+		return "поздно", nil
+	}), failing())
+	t.Cleanup(func() { close(release) })
+	_, reg := connected(t, testConfig(t, svc.url(), func(s *config.MCPServer) { s.Timeout = "1s" }))
+
+	run := func(name string) error {
+		plan, err := reg.Plan(name, map[string]any{"text": "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = plan.Run(context.Background())
+		if err == nil {
+			t.Fatalf("%s: ждали ошибку", name)
+		}
+		return err
+	}
+	if err := run("mcp__wiki__echo"); !strings.Contains(err.Error(), tools.OutcomeUnknownNote) {
+		t.Errorf("таймаут без пометки о неизвестном исходе: %v", err)
+	}
+	if err := run("mcp__wiki__fail"); strings.Contains(err.Error(), tools.OutcomeUnknownNote) {
+		t.Errorf("явная ошибка инструмента помечена как неизвестный исход: %v", err)
+	}
+}
+
 // Подключение: инструменты в реестре под mcp__wiki__…, недопустимое имя
 // отброшено с причиной, описание помечено, allow — правило Fetch(mcp://…).
 func TestConnectPublishesTools(t *testing.T) {

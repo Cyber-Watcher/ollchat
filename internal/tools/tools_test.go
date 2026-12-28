@@ -254,6 +254,62 @@ func TestBashTimeout(t *testing.T) {
 	}
 }
 
+// Этап 136, А2: после таймаута модель должна знать, что команда могла успеть
+// что-то сделать, — иначе она повторит её вслепую.
+func TestBashTimeoutSaysOutcomeUnknown(t *testing.T) {
+	r, _ := newTestRegistry(t)
+	plan, err := r.Plan(NameBash, map[string]any{"command": "sleep 5", "timeout": 1})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	_, err = plan.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), OutcomeUnknownNote) {
+		t.Fatalf("в ошибке таймаута нет пометки о неизвестном исходе: %v", err)
+	}
+}
+
+// Этап 136, А3: файл, изменившийся между показом предпросмотра и записью,
+// не затирается.
+func TestWriteRefusedWhenFileChangedAfterPreview(t *testing.T) {
+	cases := []struct {
+		name, tool, before string
+		args               map[string]any
+	}{
+		{"edit_file", NameEditFile, "один\n",
+			map[string]any{"path": "f.txt", "old_string": "один", "new_string": "два"}},
+		{"write_file поверх", NameWriteFile, "один\n",
+			map[string]any{"path": "f.txt", "content": "два\n"}},
+		{"write_file новый", NameWriteFile, "",
+			map[string]any{"path": "f.txt", "content": "два\n"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r, root := newTestRegistry(t)
+			path := filepath.Join(root, "f.txt")
+			if c.before != "" {
+				if err := os.WriteFile(path, []byte(c.before), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := r.Plan(c.tool, c.args)
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			const foreign = "правка человека\n"
+			if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := plan.Run(context.Background()); err == nil {
+				t.Error("запись поверх чужой правки должна отказывать")
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != foreign {
+				t.Errorf("чужая правка затёрта: %q (%v)", got, err)
+			}
+		})
+	}
+}
+
 func TestHTTPFetchRejectsNonHTTP(t *testing.T) {
 	r, _ := newTestRegistry(t)
 	for _, u := range []string{"file:///etc/passwd", "ftp://example.com", "не адрес"} {
