@@ -101,7 +101,7 @@ func runScanRedactLLM(cfg *config.Config, srv *config.Server, model string, sand
 		Model:          model,
 		KeepAlive:      srv.KeepAlive,
 		Options:        srv.Options,
-		Think:          srv.Think,
+		Think:          string(srv.Think),
 		MaxIterations:  cfg.Agent.MaxIterations,
 		MaxRetries:     cfg.Agent.MaxRetries,
 		Steps:          steps,

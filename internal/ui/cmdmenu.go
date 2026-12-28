@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/Cyber-Watcher/ollchat/internal/ollama"
 )
 
 // Меню команд: список подсказок над строкой ввода, пока набирается «/…».
@@ -180,6 +181,9 @@ func (m *Model) syncCmdMenu() {
 	}
 
 	entries := matchCommands(prefix, m.sections())
+	if levels, ok := m.thinkEntries(prefix); ok {
+		entries = levels
+	}
 	if len(entries) == 0 && strings.Contains(strings.TrimSpace(prefix), " ") {
 		// Пошли доводы команды — подсказывать нечего, панель только мешает.
 		m.closeCmdMenu()
@@ -192,6 +196,26 @@ func (m *Model) syncCmdMenu() {
 	if m.cmdsHeight() != before {
 		m.relayout()
 	}
+}
+
+// thinkEntries — подсказки доводов /think: уровни берутся у текущей модели,
+// поэтому в таблице команд их нет (этап 135). ok — набирается именно довод
+// /think.
+func (m *Model) thinkEntries(prefix string) (out []cmdEntry, ok bool) {
+	typed := strings.ToLower(prefix)
+	if !strings.HasPrefix(typed, "/think ") || !m.modelReasons() {
+		return nil, false
+	}
+	levels := []string{ollama.ThinkOn, ollama.ThinkOff, "default"}
+	if m.modelThinking != nil && len(m.modelThinking.Values) > 0 {
+		levels = append([]string{"default"}, m.modelThinking.Values...)
+	}
+	for _, l := range levels {
+		if full := "/think " + l; strings.HasPrefix(full, typed) {
+			out = append(out, cmdEntry{Full: full, names: []string{full}})
+		}
+	}
+	return out, true
 }
 
 // cmdsHeight — сколько строк занимает меню команд сейчас.

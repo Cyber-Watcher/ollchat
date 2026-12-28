@@ -40,6 +40,9 @@ type chatRequest struct {
 
 	Logprobs           bool           `json:"logprobs,omitempty"`
 	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
+	// ReasoningEffort — имя уровня рассуждения (этап 135); на vLLM 0.32.0
+	// и LiteLLM доходит до шаблона модели (замер 27.12.2026).
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 
 	// User — кто спрашивает (Client.WithUser); пусто — поля нет.
 	User string `json:"user,omitempty"`
@@ -104,6 +107,7 @@ func buildRequest(req ollama.ChatRequest, user string) chatRequest {
 		StreamOptions: &streamOptions{IncludeUsage: true},
 		Logprobs:      req.Logprobs,
 	}
+	out.ReasoningEffort = req.Effort
 	if req.Think != nil {
 		out.ChatTemplateKwargs = map[string]any{"enable_thinking": *req.Think}
 	}

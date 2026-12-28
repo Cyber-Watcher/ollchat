@@ -318,11 +318,12 @@ func (m *Model) switchServer(name string) tea.Cmd {
 	m.client = newClient(srv)
 	m.modelName = srv.Model
 	m.modelCaps, m.modelCapsOff, m.modelCapsUnknown = nil, nil, nil
+	m.modelThinking = nil
 	m.modelMaxCtx = 0
 	m.foreignCtx = 0
 	m.models = nil
 	m.srvVersion = ""
-	m.think = srv.Think
+	m.think = string(srv.Think)
 	m.meter = ctxmeter.Meter{}
 	if n, ok := srv.NumCtx(); ok {
 		m.meter.SetCapacity(n, ctxmeter.SourceConfig)

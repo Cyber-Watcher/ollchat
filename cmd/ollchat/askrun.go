@@ -202,6 +202,12 @@ func runAsk(cfg *config.Config, srv *config.Server, model string, o askOpts) err
 		}
 	}
 
+	if !o.MixOnly {
+		if err := askCheckThink(client, srv, model, askThink(srv, o)); err != nil {
+			return err
+		}
+	}
+
 	repeat := o.Repeat
 	if repeat <= 0 {
 		repeat = 1
@@ -416,16 +422,35 @@ func askWindow(srv *config.Server, opts map[string]any) int {
 	return srv.ContextLength
 }
 
-func askThink(srv *config.Server, o askOpts) *bool {
-	switch strings.ToLower(strings.TrimSpace(o.Think)) {
-	case "on", "true", "1":
-		v := true
-		return &v
-	case "off", "false", "0":
-		v := false
-		return &v
+// askThink — уровень рассуждения запуска: ключ --think перекрывает настройку
+// сервера, «default» возвращает выбор серверу.
+func askThink(srv *config.Server, o askOpts) string {
+	if strings.TrimSpace(o.Think) == "" {
+		return string(srv.Think)
 	}
-	return srv.Think
+	return ollama.NormalizeThink(o.Think)
+}
+
+// askCheckThink отказывает на уровне, которого у модели нет: Ollama на такой
+// отвечает без ошибки уровнем по умолчанию, и замер вышел бы не на том уровне.
+func askCheckThink(client chatclient.Client, srv *config.Server, model, level string) error {
+	if level == "" || level == ollama.ThinkOn || level == ollama.ThinkOff {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	show, err := client.Show(ctx, model)
+	if err != nil {
+		return fmt.Errorf("уровень рассуждения %q не проверить: %w", level, err)
+	}
+	switch {
+	case show.Thinking == nil && !srv.IsOpenAI():
+		return fmt.Errorf("модель %s: сервер не сообщает уровни рассуждения — годятся только on и off", model)
+	case !show.Thinking.Supports(level):
+		return fmt.Errorf("у модели %s нет уровня рассуждения %q; есть: %s",
+			model, level, strings.Join(show.Thinking.Values, ", "))
+	}
+	return nil
 }
 
 // askSettings — числа отбора: конфиг, поверх — ключи.

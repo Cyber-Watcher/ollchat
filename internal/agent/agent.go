@@ -178,7 +178,7 @@ type Runner struct {
 	Model         string
 	KeepAlive     string
 	Options       map[string]any
-	Think         *bool
+	Think         string // уровень рассуждения (ollama.ChatRequest.SetThinking)
 	Tools         *tools.Registry
 	Guard         *permissions.Guard
 	MaxIterations int
@@ -357,11 +357,11 @@ func (r *Runner) run(ctx context.Context, conv *session.Conversation, out chan<-
 			Model:     r.Model,
 			Messages:  msgs,
 			Tools:     toolSpecs,
-			Think:     r.Think,
 			KeepAlive: r.KeepAlive,
 			Options:   r.Options,
 			Logprobs:  r.Logprobs,
 		}
+		req.SetThinking(r.Think)
 
 		res, err := r.exchangeWithRetry(ctx, req, maxRetries, out)
 		// Возможности модели известны не сразу: сразу после переключения список

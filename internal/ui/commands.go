@@ -745,39 +745,61 @@ func (m *Model) logIterations(to int) {
 }
 
 func (m *Model) thinkCmd(arg string) tea.Cmd {
-	if !hasCap(m.modelCaps, "thinking") {
+	if !m.modelReasons() {
 		m.addBlock(block{kind: blockNotice, text: fmt.Sprintf(
 			"модель %s не поддерживает режим рассуждений", m.modelName)})
 		return nil
 	}
-	switch strings.ToLower(arg) {
-	case "on", "вкл", "да":
-		v := true
-		m.think = &v
-	case "off", "выкл", "нет":
-		v := false
-		m.think = &v
-	case "":
-		state := "по умолчанию (решает сервер)"
-		if m.think != nil {
-			if *m.think {
-				state = "включён"
-			} else {
-				state = "выключен"
-			}
-		}
-		m.addBlock(block{kind: blockNotice, text: "режим рассуждений: " + state})
-		return nil
-	default:
-		m.addBlock(block{kind: blockError, text: "использование: /think on|off"})
+	info := m.modelThinking
+	if strings.TrimSpace(arg) == "" {
+		m.addBlock(block{kind: blockNotice, text: thinkStatus(m.think, info)})
 		return nil
 	}
-	state := "выключен"
-	if *m.think {
-		state = "включён"
+	level := ollama.NormalizeThink(arg)
+	named := level != "" && level != ollama.ThinkOn && level != ollama.ThinkOff
+	openAI := m.server != nil && m.server.IsOpenAI()
+	switch {
+	case named && info == nil && !openAI:
+		// Старая Ollama уровней не объявляет, а неизвестную строку заменяет
+		// умолчанием без ошибки.
+		m.addBlock(block{kind: blockError,
+			text: "сервер не сообщает уровни рассуждения — использование: /think on|off|default"})
+		return nil
+	case !info.Supports(level):
+		m.addBlock(block{kind: blockError, text: fmt.Sprintf(
+			"у модели %s нет уровня %q; есть: %s", m.modelName, level, strings.Join(info.Values, ", "))})
+		return nil
 	}
-	m.addBlock(block{kind: blockNotice, text: "режим рассуждений " + state})
+	m.think = level
+	note := ""
+	if named && (info == nil || len(info.Values) == 0) {
+		note = "; список уровней модели неизвестен, уровень уйдёт как набран"
+	}
+	shown := level
+	if shown == "" {
+		shown = "по умолчанию (решает сервер)"
+	}
+	m.addBlock(block{kind: blockNotice, text: "режим рассуждений: " + shown + note})
 	return nil
+}
+
+// thinkStatus — ответ /think без довода: что выбрано, что возьмёт сервер и что
+// вообще есть у модели.
+func thinkStatus(level string, info *ollama.ThinkingInfo) string {
+	s := "режим рассуждений: " + level
+	if level == "" {
+		s = "режим рассуждений: по умолчанию (решает сервер)"
+	}
+	if info == nil {
+		return s
+	}
+	if info.Default != "" {
+		s += "; умолчание сервера: " + info.Default
+	}
+	if len(info.Values) > 0 {
+		s += "; доступно: " + strings.Join(info.Values, ", ")
+	}
+	return s
 }
 
 // addContextCmd увеличивает окно контекста прямо посреди сеанса.

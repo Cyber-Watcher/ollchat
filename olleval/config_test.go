@@ -131,13 +131,21 @@ func TestWriteConfigTemplateKeepsExisting(t *testing.T) {
 func TestWatchScheduleSeesLiveEdit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "olleval.toml")
-	day := strings.ToLower(time.Now().Weekday().String())
+	// Пояс расписания подбирается так, чтобы «сейчас» в нём был полдень: тогда ни
+	// пояс машины, ни минута перед полуночью (вне окна 00:00-23:59) на тест не
+	// влияют. У зон Etc/GMT знак обратный: Etc/GMT-3 — это UTC+3.
+	zone := fmt.Sprintf("Etc/GMT%+d", time.Now().UTC().Hour()-12)
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Skip("нет базы часовых поясов")
+	}
+	day := strings.ToLower(time.Now().In(loc).Weekday().String())
 
 	// Каждый день перечисляется ровно один раз: повтор ключа TOML не примет,
 	// и вместо правки расписания получилась бы ошибка разбора.
 	write := func(spans string) {
 		var b strings.Builder
-		b.WriteString("[schedule]\ntimezone = \"Europe/Moscow\"\ngap = \"0s\"\n\n[schedule.days]\n")
+		fmt.Fprintf(&b, "[schedule]\ntimezone = %q\ngap = \"0s\"\n\n[schedule.days]\n", zone)
 		for wd := time.Sunday; wd <= time.Saturday; wd++ {
 			name := strings.ToLower(wd.String())
 			value := "[]"

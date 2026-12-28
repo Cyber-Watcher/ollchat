@@ -1647,7 +1647,7 @@ type Server struct {
 	StallTimeout string            `toml:"stall_timeout"`
 	KeepAlive    string            `toml:"keep_alive"`
 	SystemPrompt string            `toml:"system_prompt"`
-	Think        *bool             `toml:"think"`
+	Think        ThinkSetting      `toml:"think"`
 	Headers      map[string]string `toml:"headers"`
 	Options      map[string]any    `toml:"options"`
 	// VRAMGiB — сколько видеопамяти у карты сервера. Нужен только для грубого
@@ -1688,6 +1688,11 @@ type Server struct {
 	// имени пользователя. Не задано — да; false — все возможности объявлены и
 	// помечены «?» (так было до этапа 129 без пометки).
 	ProbeCaps *bool `toml:"probe_caps"`
+	// ThinkLevels и ThinkDefault — уровни рассуждения модели сервера "openai" и
+	// тот, что она берёт без указания (этап 135): vLLM и LiteLLM их не сообщают.
+	// Заданное здесь заменяет выяснение у сервера.
+	ThinkLevels  []string `toml:"think_levels"`
+	ThinkDefault string   `toml:"think_default"`
 	// PriorityLongTokens и PriorityLong — приоритет больших входов у сервера
 	// "openai" (решение владельца 17.11.2026 по итогам серии Z, «утренний залп»):
 	// запрос, чей новый вход хода (сообщения пользователя и инструментов после
@@ -1767,6 +1772,13 @@ func (s *Server) checkAPI() error {
 	if s.ProbeCaps != nil && !s.IsOpenAI() {
 		return fmt.Errorf("сервер %q: probe_caps — только для api = %q "+
 			"(у Ollama возможности приходят из /api/show без проб)", s.Name, APIOpenAI)
+	}
+	if (len(s.ThinkLevels) > 0 || s.ThinkDefault != "") && !s.IsOpenAI() {
+		return fmt.Errorf("сервер %q: think_levels и think_default — только для api = %q "+
+			"(у Ollama уровни приходят из /api/show)", s.Name, APIOpenAI)
+	}
+	if len(s.ThinkLevels) > 0 && s.ThinkDefault != "" && !slices.Contains(s.ThinkLevels, s.ThinkDefault) {
+		return fmt.Errorf("сервер %q: think_default = %q нет в think_levels", s.Name, s.ThinkDefault)
 	}
 	if s.APIKeyEnv != "" || s.APIKeyFile != "" {
 		if !s.IsOpenAI() {

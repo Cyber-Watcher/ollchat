@@ -794,7 +794,7 @@ func parseFlagsNoParse() *cliFlags {
 	f.askTemp = flag.Float64("temperature", -1, "с --ask: температура (по умолчанию 0 — ради повторяемости)")
 	f.askSeed = flag.Int("seed", -1, "с --ask: зерно генератора — тот же ответ на тот же вопрос")
 	f.askCtx = flag.String("num-ctx", "", "с --ask: окно контекста на запрос, например 32k")
-	f.askThink = flag.String("think", "", "с --ask: рассуждения модели on или off")
+	f.askThink = flag.String("think", "", "с --ask: рассуждения модели on, off, default или имя уровня (low, xhigh …)")
 	f.askColl = flag.String("kb-use", "", "с --ask: коллекция базы знаний")
 
 	// Служба знаний: тот же бинарь раздаёт собранную библиотеку по сети.

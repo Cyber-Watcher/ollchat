@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,9 +32,13 @@ type openAI struct {
 	c      *oai.Client
 	ctxLen int  // [[servers]].context_length: перекрывает окно из /v1/models
 	probe  bool // [[servers]].probe_caps: узнавать возможности пробами
+	// levels и levelDefault — [[servers]].think_levels и think_default.
+	levels       []string
+	levelDefault string
 
-	mu   sync.Mutex
-	caps map[string]oai.Caps // итоги проб по моделям: пробы — раз на модель за жизнь клиента
+	mu       sync.Mutex
+	caps     map[string]oai.Caps             // итоги проб по моделям: пробы — раз на модель за жизнь клиента
+	thinking map[string]*ollama.ThinkingInfo // уровни рассуждения по моделям, тоже раз
 }
 
 func newOpenAI(srv *config.Server) Client {
@@ -52,7 +57,8 @@ func newOpenAI(srv *config.Server) Client {
 	if srv.PriorityLongTokens > 0 {
 		c.WithPriority(srv.PriorityLongTokens, srv.PriorityLong)
 	}
-	return &openAI{c: c, ctxLen: srv.ContextLength, probe: srv.ProbesCaps()}
+	return &openAI{c: c, ctxLen: srv.ContextLength, probe: srv.ProbesCaps(),
+		levels: srv.ThinkLevels, levelDefault: srv.ThinkDefault}
 }
 
 // osUser — имя учётной записи ОС, под которой запущен ollchat: на рабочей
@@ -128,6 +134,9 @@ func (o *openAI) Show(ctx context.Context, model string) (*ollama.ShowResponse, 
 		}
 		show := &ollama.ShowResponse{ModelInfo: info}
 		show.Capabilities, show.CapabilitiesOff, show.CapabilitiesUnknown = o.capsOf(ctx, model)
+		if show.HasCapability("thinking") {
+			show.Thinking = o.thinkingOf(ctx, model)
+		}
 		return show, nil
 	}
 	return nil, fmt.Errorf("модели %q нет на сервере %s (есть: %s)", model, o.c.BaseURL(), strings.Join(ids, ", "))
@@ -171,6 +180,52 @@ func (o *openAI) capsOf(ctx context.Context, model string) (on, off, unknown []s
 		}
 	}
 	return on, off, unknown
+}
+
+// thinkingOf — уровни рассуждения модели (этап 135): из настроек, иначе у
+// сервера (раз на модель за жизнь клиента; probe_caps = false — не выяснять).
+// nil — не знаем ни списка, ни умолчания.
+func (o *openAI) thinkingOf(ctx context.Context, model string) *ollama.ThinkingInfo {
+	levels, def := o.levels, o.levelDefault
+	if len(levels) == 0 && def == "" {
+		if !o.probe {
+			return nil
+		}
+		o.mu.Lock()
+		got, ok := o.thinking[model]
+		o.mu.Unlock()
+		if ok {
+			return got
+		}
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		levels, def = o.c.ThinkLevels(pctx, model)
+		info := thinkingInfo(levels, def)
+		o.mu.Lock()
+		if o.thinking == nil {
+			o.thinking = map[string]*ollama.ThinkingInfo{}
+		}
+		o.thinking[model] = info
+		o.mu.Unlock()
+		return info
+	}
+	return thinkingInfo(levels, def)
+}
+
+// thinkingInfo собирает ThinkingInfo. Выключатель у API OpenAI есть всегда
+// (chat_template_kwargs.enable_thinking), поэтому «off» дописывается в список.
+func thinkingInfo(levels []string, def string) *ollama.ThinkingInfo {
+	if len(levels) == 0 && def == "" {
+		return nil
+	}
+	info := &ollama.ThinkingInfo{Default: def}
+	if len(levels) > 0 {
+		if !slices.Contains(levels, ollama.ThinkOff) {
+			info.Values = []string{ollama.ThinkOff}
+		}
+		info.Values = append(info.Values, levels...)
+	}
+	return info
 }
 
 // Resident — «не знаю»: у API нет пути, отвечающего, где лежит модель, и

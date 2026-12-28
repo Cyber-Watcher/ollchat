@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/Cyber-Watcher/ollchat/internal/ctxmeter"
+	"github.com/Cyber-Watcher/ollchat/internal/ollama"
 	"github.com/Cyber-Watcher/ollchat/internal/permissions"
 )
 
@@ -256,7 +257,7 @@ func (m *Model) headerView() string {
 		styHeader.Render("ollchat"),
 		styHeaderDim.Render("сервер: ") + styHeader.Render(m.server.Name),
 		styHeaderDim.Render(trimScheme(m.server.URL)),
-		styHeaderDim.Render("модель: ") + lipgloss.NewStyle().Foreground(colModel).Render(model) + m.capsMarks(),
+		styHeaderDim.Render("модель: ") + lipgloss.NewStyle().Foreground(colModel).Render(model) + m.thinkMark() + m.capsMarks(),
 	}
 	line := strings.Join(parts, styBorder.Render(" · "))
 
@@ -273,6 +274,29 @@ func (m *Model) headerView() string {
 	}
 
 	return joinEnds(line, right, m.width)
+}
+
+// thinkMark — уровень рассуждения справа от имени модели (этап 135): выбранный
+// — цветом модели, умолчание сервера — тускло (слово владельца 27.12.2026).
+// Не рассуждает или сказать нечего — пусто.
+//
+// «on» без уровня — это уровень по умолчанию: у модели с уровнями вместо «on»
+// показывается он, тускло. Замер 28.12.2026, qwen3.8 на Ollama: think=true и
+// "medium" (умолчание) дали по 19 токенов промпта, "low" — 49.
+func (m *Model) thinkMark() string {
+	if !m.modelReasons() {
+		return ""
+	}
+	onByDefault := m.think == ollama.ThinkOn && m.modelThinking != nil &&
+		m.modelThinking.Default != ollama.ThinkOn && m.modelThinking.Default != ollama.ThinkOff &&
+		m.modelThinking.Default != ""
+	if m.think != "" && !onByDefault {
+		return " " + lipgloss.NewStyle().Foreground(colModel).Render(m.think)
+	}
+	if m.modelThinking != nil && m.modelThinking.Default != "" {
+		return " " + styHeaderDim.Render(m.modelThinking.Default)
+	}
+	return ""
 }
 
 // capsMarks — отличительные возможности модели для шапки: « [tools,thinking,vision]»;

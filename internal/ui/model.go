@@ -311,9 +311,12 @@ type Model struct {
 	mouseOn bool
 
 	showThinking bool
-	think        *bool
-	statusMsg    string
-	quitConfirm  bool
+	// think — выбранный уровень рассуждения: "" — решает сервер, "on", "off"
+	// или имя уровня; modelThinking — что о уровнях сказал сервер (этап 135).
+	think         string
+	modelThinking *ollama.ThinkingInfo
+	statusMsg     string
+	quitConfirm   bool
 
 	// osc52Noted — подсказка про запасной путь копирования уже показана.
 	// Второй раз за сеанс её показывать незачем: буфер обмена всё равно
@@ -431,7 +434,7 @@ func New(cfg *config.Config, guard *permissions.Guard, registry *tools.Registry,
 		// в комментарии к detectStyle.
 		rend:         newRenderer(80, cfg.General.RenderMarkdown, cfg.Theme),
 		showThinking: cfg.General.ShowThinking,
-		think:        srv.Think,
+		think:        string(srv.Think),
 		mouseOn:      cfg.Input.Mouse,
 		liveIdx:      -1,
 		thinkIdx:     -1,
@@ -693,6 +696,8 @@ type modelInfoMsg struct {
 	caps  []string
 	// capsOff и capsUnknown — ShowResponse.CapabilitiesOff и CapabilitiesUnknown.
 	capsOff, capsUnknown []string
+	// thinking — уровни рассуждения модели, nil — сервер не сообщил.
+	thinking *ollama.ThinkingInfo
 	// realTools — модель действительно умеет вызывать инструменты, а не просто
 	// объявляет это в списке возможностей. Разбор — в ollama.ShowResponse.RealTools.
 	realTools bool
@@ -761,6 +766,7 @@ func (m *Model) loadModelInfoCmd() tea.Cmd {
 		} else {
 			out.caps = show.Capabilities
 			out.capsOff, out.capsUnknown = show.CapabilitiesOff, show.CapabilitiesUnknown
+			out.thinking = show.Thinking
 			// Строка «tools» в описании бывает ложной: у сборки нет ни
 			// RENDERER, ни PARSER, и вызвать инструмент модель не сможет
 			// (DeepSeekFakeTools.md). Проверяем по описанию сборки,
@@ -1119,11 +1125,16 @@ func (m *Model) toolsSupported() bool {
 }
 
 // effectiveThink определяет значение поля think для запроса.
-func (m *Model) effectiveThink() *bool {
-	if !hasCap(m.modelCaps, "thinking") {
-		return nil
+func (m *Model) effectiveThink() string {
+	if !m.modelReasons() {
+		return ""
 	}
 	return m.think
+}
+
+// modelReasons — рассуждает ли модель на этом сервере.
+func (m *Model) modelReasons() bool {
+	return hasCap(m.modelCaps, "thinking") && m.modelThinking.Reasons()
 }
 
 func hasCap(caps []string, name string) bool {

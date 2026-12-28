@@ -14,6 +14,9 @@
 #   -y        не задавать вопросов
 #   -h        справка
 #
+#   SEARXNG_BIND=127.0.0.1 — слушать только этот адрес (по умолчанию все):
+#             sudo env SEARXNG_BIND=127.0.0.1 ./searxngmanage.sh
+#
 # Правило то же, что у ollmanageubuntu.sh: **настройки не теряем никогда.**
 # Удаление сносит контейнер и службу, но settings.yml сохраняется в резервную
 # копию — там лежит секретный ключ, с которым сохранятся и ссылки на выдачу.
@@ -176,7 +179,7 @@ services:
     container_name: $SERVICE
     restart: unless-stopped
     ports:
-      - "$PORT:8080"
+      - "${SEARXNG_BIND:+$SEARXNG_BIND:}$PORT:8080"
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
     environment:

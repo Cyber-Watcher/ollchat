@@ -219,11 +219,14 @@ type ToolProp struct {
 
 // ChatRequest — тело запроса POST /api/chat.
 type ChatRequest struct {
-	Model     string         `json:"model"`
-	Messages  []Message      `json:"messages"`
-	Tools     []Tool         `json:"tools,omitempty"`
-	Stream    bool           `json:"stream"`
-	Think     *bool          `json:"think,omitempty"`
+	Model    string    `json:"model"`
+	Messages []Message `json:"messages"`
+	Tools    []Tool    `json:"tools,omitempty"`
+	Stream   bool      `json:"stream"`
+	Think    *bool     `json:"think,omitempty"`
+	// Effort — имя уровня рассуждения (этап 135); у Ollama уходит в think
+	// строкой (MarshalJSON), у API OpenAI — полем reasoning_effort.
+	Effort    string         `json:"-"`
 	KeepAlive string         `json:"keep_alive,omitempty"`
 	Options   map[string]any `json:"options,omitempty"`
 	// Logprobs — попросить у сервера логарифм вероятности каждого выданного
@@ -327,6 +330,8 @@ type ShowResponse struct {
 	ModelInfo    map[string]any `json:"model_info"`
 	Capabilities []string       `json:"capabilities"`
 	ModifiedAt   string         `json:"modified_at"`
+	// Thinking — уровни рассуждения (этап 135); nil — сервер о них не сказал.
+	Thinking *ThinkingInfo `json:"thinking,omitempty"`
 
 	// CapabilitiesOff и CapabilitiesUnknown заполняет только сервер с API
 	// OpenAI (chatclient, этап 129): у Ollama возможности приходят готовыми.

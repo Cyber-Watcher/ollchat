@@ -1315,6 +1315,14 @@ func (m *Model) onModelInfo(msg modelInfoMsg) (tea.Model, tea.Cmd) {
 		m.modelCaps = msg.caps
 		m.modelCapsOff, m.modelCapsUnknown = msg.capsOff, msg.capsUnknown
 		m.modelRealTools = msg.realTools
+		m.modelThinking = msg.thinking
+		// Выбранный уровень мог остаться от прежней модели. Отправлять его
+		// нельзя: Ollama молча взяла бы умолчание, а шапка показала бы своё.
+		if m.think != "" && m.modelReasons() && !m.modelThinking.Supports(m.think) {
+			m.addBlock(block{kind: blockNotice, text: fmt.Sprintf(
+				"у модели %s нет уровня рассуждения %q — оставлено умолчание сервера", m.modelName, m.think)})
+			m.think = ""
+		}
 	}
 	if msg.maxCtx > 0 {
 		m.modelMaxCtx = msg.maxCtx
