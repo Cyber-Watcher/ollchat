@@ -22,7 +22,13 @@ type extTool struct {
 	hub *Hub
 	srv *server
 	e   entry
+	// outputLimit — предел вывода реестра (байт); ставит SetExternal. Без
+	// реестра (прямой вызов --mcp-call) — agent.max_output_kb.
+	outputLimit func() int
 }
+
+// UseOutputLimit принимает предел реестра: он зависит от окна модели.
+func (t *extTool) UseOutputLimit(limit func() int) { t.outputLimit = limit }
 
 func (t *extTool) Name() string { return t.e.name }
 
@@ -211,8 +217,14 @@ func sniffImage(data string) string {
 	return http.DetectContentType(head)
 }
 
-// limit — предел вывода agent.max_output_kb, как у встроенных инструментов.
-func (t *extTool) limit(s string) string { return tools.Truncate(s, t.hub.maxOutKB*1024) }
+// limit — тот же предел вывода, что у встроенных инструментов.
+func (t *extTool) limit(s string) string {
+	limit := t.hub.maxOutKB * 1024
+	if t.outputLimit != nil {
+		limit = min(limit, t.outputLimit())
+	}
+	return tools.Truncate(s, limit)
+}
 
 // mayHaveRun — мог ли вызов выполниться на сервере, хотя ответа нет. Явный
 // отказ (ошибка протокола, ключ, ревизия) значит «не выполнялся»; срок, обрыв

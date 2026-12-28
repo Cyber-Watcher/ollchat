@@ -173,7 +173,7 @@ func (t *kbSearchTool) run(ctx context.Context, coll kb.Source, name, query, boo
 	b.WriteString(kb.QuotedDataNote + "\n\n")
 	// Бюджет вывода считается заранее: обрезать выдачу посреди фрагмента нельзя,
 	// иначе модель получит оборванную цитату и сошлётся на неё как на целую.
-	budget := t.opts.MaxOutputKB * 1024 / 2
+	budget := t.opts.outputLimit() / 2
 	shown := 0
 	for i, h := range hits {
 		entry := formatHit(i+1, h)

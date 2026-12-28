@@ -339,6 +339,7 @@ func askOne(client chatclient.Client, cfg *config.Config, srv *config.Server, mo
 		OutHead:            cfg.Log.StepsOutHead,
 	}
 	if o.Tools && o.registry != nil {
+		o.registry.SetWindow(askWindow(srv, opts))
 		runner.Tools = o.registry
 		runner.Guard = o.guard
 		runner.ToolsSupported = true

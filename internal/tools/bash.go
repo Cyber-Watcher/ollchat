@@ -166,7 +166,7 @@ func runCommand(ctx context.Context, command string, opts Options, timeout time.
 		// Читаем до конца, а не «сколько покажем»: брошенная труба останавливает
 		// команду на записи, и она висит до таймаута (этап 136, Б1). Лишнее не
 		// копится — headTail держит начало и конец.
-		buf := newHeadTail(opts.MaxOutputKB * 1024)
+		buf := newHeadTail(opts.outputLimit())
 		_, _ = io.Copy(buf, pr)
 		outCh <- buf.String()
 	}()

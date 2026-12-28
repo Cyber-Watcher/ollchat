@@ -115,6 +115,8 @@ type Options struct {
 	Sandbox     *permissions.Sandbox
 	BashTimeout time.Duration
 	MaxOutputKB int
+	// window — окно модели (SetWindow); заводится в NewRegistry.
+	window *outputWindow
 
 	// Backup — копия файла перед правкой write_file и edit_file (этап 112, Н5:
 	// путь отката, internal/backup). Ошибка — правка не выполняется. nil — без
@@ -287,6 +289,7 @@ func NewRegistry(enabled []string, opts Options) (*Registry, error) {
 	if opts.MaxOutputKB <= 0 {
 		opts.MaxOutputKB = 64
 	}
+	opts.window = &outputWindow{}
 	if opts.BashTimeout <= 0 {
 		opts.BashTimeout = 120 * time.Second
 	}
@@ -537,6 +540,9 @@ func (r *Registry) SetExternal(server string, list []Tool) error {
 		return nil
 	}
 	for _, t := range list {
+		if l, ok := t.(windowLimited); ok {
+			l.UseOutputLimit(r.opts.outputLimit)
+		}
 		r.ext[t.Name()] = t
 	}
 	r.srv[server] = names
@@ -767,7 +773,7 @@ func argBool(args map[string]any, key string, def bool) bool {
 // truncate обрезает вывод инструмента до предела, заданного настройками,
 // и честно сообщает модели, что часть данных отброшена.
 func (o Options) truncate(s string) string {
-	return Truncate(s, o.MaxOutputKB*1024)
+	return Truncate(s, o.outputLimit())
 }
 
 // OutcomeUnknownNote — приписка к ошибке вызова, который мог выполниться, а

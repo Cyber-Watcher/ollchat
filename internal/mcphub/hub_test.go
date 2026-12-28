@@ -281,6 +281,27 @@ func TestCallOutputTruncated(t *testing.T) {
 	}
 }
 
+// Предел от окна модели действует и на внешние инструменты (этап 136, Б14).
+func TestCallOutputLimitFollowsWindow(t *testing.T) {
+	svc := startService(t, tool("big", "много текста", func(map[string]any) (string, error) {
+		return strings.Repeat("я", 40000), nil
+	}))
+	cfg := testConfig(t, svc.url(), func(s *config.MCPServer) { s.Allow = nil })
+	cfg.Agent.MaxOutputKB = 64
+	_, reg := connected(t, cfg)
+	for _, step := range []struct{ window, maxLen int }{{8192, 4*1024 + 600}, {32768, 16*1024 + 600}} {
+		reg.SetWindow(step.window)
+		plan, err := reg.Plan("mcp__wiki__big", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := plan.Run(context.Background())
+		if err != nil || len(out) > step.maxLen || len(out) < step.maxLen/2 {
+			t.Errorf("окно %d: %d байт, %v", step.window, len(out), err)
+		}
+	}
+}
+
 // Сервер не отвечает — запуск ждёт не дольше общего срока, инструментов
 // сервера нет, состояние — ошибка; второй сервер при этом подключён.
 func TestHungServerDoesNotBlock(t *testing.T) {

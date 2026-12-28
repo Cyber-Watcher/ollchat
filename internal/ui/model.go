@@ -1064,6 +1064,12 @@ func (m *Model) startExchange(text string, images []pendingImage, mix mixResult)
 		m.meter.Exact = false
 	}
 
+	// Предел вывода инструментов — от нынешнего окна: модель и /context
+	// меняют его посреди сеанса (этап 136, Б14).
+	if m.registry != nil {
+		m.registry.SetWindow(m.meter.Capacity)
+	}
+
 	runner := &agent.Runner{
 		Client:          m.client,
 		Model:           m.modelName,
