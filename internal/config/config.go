@@ -534,6 +534,10 @@ type Permissions struct {
 	// `perl -i`, `find -delete`, подкоманды git мимо общих ключей, `>` в
 	// существующий файл (internal/permissions/irreversible.go).
 	Irreversible []string `toml:"irreversible"`
+	// Protect — защищённые файлы (этап 136, Б6): пути и шаблоны путей, о
+	// правке которых спрашивается в любом режиме, кроме yolo, мимо allow.
+	// Пусто по умолчанию (internal/permissions/protect.go).
+	Protect []string `toml:"protect"`
 }
 
 // DefaultIrreversible — класс «необратимое» по умолчанию (решение владельца

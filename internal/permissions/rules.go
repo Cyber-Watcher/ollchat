@@ -250,6 +250,8 @@ type Set struct {
 	// irreversible — класс «необратимое» (irreversible.go): спрашивать даже
 	// под allow и в noask.
 	irreversible []Rule
+	// protect — защищённые файлы (protect.go): спрашивать о их правке.
+	protect []Rule
 }
 
 // Compile разбирает три списка правил. Ошибочное правило — ошибка запуска,

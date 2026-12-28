@@ -1648,6 +1648,10 @@ func run() error {
 	if err := ruleSet.SetIrreversible(cfg.Permissions.Irreversible, sandbox.Root()); err != nil {
 		return err
 	}
+	// Защищённые файлы (этап 136, Б6): спрашивается и в auto-edit, и в noask.
+	if err := ruleSet.SetProtect(cfg.Permissions.Protect, sandbox.Root()); err != nil {
+		return err
+	}
 
 	mode := cfg.General.Mode
 	if *f.modeFlag != "" {

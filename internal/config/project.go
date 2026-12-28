@@ -110,7 +110,8 @@ func (c *Config) ApplyProject(path string, data []byte) error {
 	}
 	// Копии, а не ссылки: срезы общих правил обнуляются ниже.
 	global := Permissions{Allow: slices.Clone(c.Permissions.Allow), Ask: slices.Clone(c.Permissions.Ask),
-		Deny: slices.Clone(c.Permissions.Deny), Irreversible: slices.Clone(c.Permissions.Irreversible)}
+		Deny: slices.Clone(c.Permissions.Deny), Irreversible: slices.Clone(c.Permissions.Irreversible),
+		Protect: slices.Clone(c.Permissions.Protect)}
 	graphBefore, namedBefore := c.Graph, c.GraphNamed
 	embedBefore := c.KB.EmbedURL
 	globalMCP := maps.Clone(c.MCP.Servers)
@@ -137,6 +138,7 @@ func (c *Config) ApplyProject(path string, data []byte) error {
 		{"ask", global.Ask, &c.Permissions.Ask},
 		{"deny", global.Deny, &c.Permissions.Deny},
 		{"irreversible", global.Irreversible, &c.Permissions.Irreversible},
+		{"protect", global.Protect, &c.Permissions.Protect},
 	} {
 		if md.IsDefined("permissions", l.key) {
 			*l.dst = union(l.global, *l.dst)

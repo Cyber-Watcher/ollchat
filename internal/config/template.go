@@ -321,6 +321,12 @@ irreversible = [
   "Bash(psql:*)", "Bash(mysql:*)", "Bash(sqlite3:*)", "Bash(mongosh:*)", "Bash(redis-cli:*)",
   "Bash(docker:*)", "Bash(podman:*)", "Bash(kubectl:*)", "Bash(terraform:*)", "Bash(ansible-playbook:*)",
 ]
+# Защищённые файлы: приёмочные тесты, эталоны — то, что модель не должна менять
+# молча. Пути и шаблоны путей, как внутри Write(…); ** — любое число каталогов.
+# О правке спрашивается в safe, auto-edit и noask даже под allow. Из оболочки
+# видны >, >>, cp, mv, rm, tee, sed -i и подобное; запись из кода в строке
+# (python -c), из скрипта и git checkout этим ключом не ловятся.
+# protect = ["test_*.py", "**/*_test.go", "tests/**"]
 deny = [
   # чувствительные файлы
   # .ollchat/backups — копии файлов перед правкой: зеркало, на которое запрет чтения

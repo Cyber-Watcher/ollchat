@@ -190,6 +190,9 @@ func (g *Guard) Check(req Request) Result {
 		return Result{Decision: DecisionAllow,
 			Reason: "цель задана настройками, а не моделью"}
 	}
+	if res, ok := g.protect(req, mode, nil); ok {
+		return res
+	}
 	if res, ok := g.irreversible(req, mode, nil); ok {
 		return res
 	}
@@ -301,6 +304,9 @@ func (g *Guard) checkBash(req Request, mode string, granted []Rule, toolGranted 
 			"ключ «%s» запускает другую программу: она сверена с запретами, "+
 				"но требуется подтверждение в любом режиме, кроме yolo", verdict.named)}
 	}
+	if res, ok := g.protect(req, mode, verdict.scan); ok {
+		return res
+	}
 	if res, ok := g.irreversible(req, mode, verdict.scan); ok {
 		return res
 	}
@@ -365,6 +371,19 @@ func (g *Guard) checkBash(req Request, mode string, granted []Rule, toolGranted 
 	}
 	return Result{Decision: applyMode(decision, KindBash, mode), Rule: rule,
 		Reason: reasonForMode(KindBash, mode)}
+}
+
+// protect — вопрос о правке защищённого файла (permissions.protect): каждый
+// раз и в любом режиме, кроме yolo. ok == false — решают обычные правила.
+func (g *Guard) protect(req Request, mode string, scan *commandScan) (Result, bool) {
+	if mode == ModeYolo {
+		return Result{}, false
+	}
+	why := g.set.protectedWhy(req, g.envRoot(), scan)
+	if why == "" {
+		return Result{}, false
+	}
+	return Result{Decision: DecisionAsk, EachTime: true, Reason: why}, true
 }
 
 // irreversible — решение для действия класса «необратимое» (Н5, Т9): вопрос
