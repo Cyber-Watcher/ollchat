@@ -24,6 +24,7 @@ import (
 
 	"github.com/Cyber-Watcher/ollchat/internal/backup"
 	"github.com/Cyber-Watcher/ollchat/internal/buildinfo"
+	"github.com/Cyber-Watcher/ollchat/internal/chatclient"
 	"github.com/Cyber-Watcher/ollchat/internal/chatlog"
 	"github.com/Cyber-Watcher/ollchat/internal/config"
 	"github.com/Cyber-Watcher/ollchat/internal/confluence"
@@ -163,6 +164,7 @@ type cliFlags struct {
 	graphIgnoreBusy       *bool
 	nodes                 *bool
 	roleServers           *bool
+	modelInfo             *bool
 	roleCheck             *string
 	useGraphServer        *string
 	useEmbedServer        *string
@@ -518,6 +520,9 @@ func parseFlagsNoParse() *cliFlags {
 	f.roleServers = flag.Bool("role-servers", false,
 		"куда пойдут сборка графа и счёт векторов по этому конфигу: строки graph, node, embed\n"+
 			"через табуляцию (для обвязки; [graph].server и kb.embed_server уже подставлены)")
+	f.modelInfo = flag.Bool("model-info", false,
+		"что клиент видит у модели сервера (с --server и --model): окно контекста, уровни\n"+
+			"рассуждения и умолчание; у модели с уровнями сервер получает пробный запрос в один токен")
 	f.roleCheck = flag.String("role-check", "",
 		"сверить модель извлечения на узлах сборки с паспортом графа коллекции, ничего не записывая:\n"+
 			"имя в паспорте против graph.model, тег на каждом узле, веса каждого узла против отпечатка\n"+
@@ -958,6 +963,7 @@ func commands(f *cliFlags) []cliCommand {
 		{name: "--graph-pending", on: str(f.graphPending)},
 		{name: "--nodes", on: on(f.nodes)},
 		{name: "--role-servers", on: on(f.roleServers)},
+		{name: "--model-info", on: on(f.modelInfo)},
 		{name: "--role-check", on: str(f.roleCheck)},
 		{name: "--use-graph-server", on: str(f.useGraphServer)},
 		{name: "--use-embed-server", on: str(f.useEmbedServer)},
@@ -1724,6 +1730,15 @@ func run() error {
 	model := srv.Model
 	if *f.modelName != "" {
 		model = *f.modelName
+	}
+
+	// Окно и уровни рассуждения — то, что клиент видит у сервера и модели.
+	if *f.modelInfo {
+		var numCtx any
+		if !srv.IsOpenAI() {
+			numCtx = srv.Options["num_ctx"]
+		}
+		return printModelInfo(os.Stdout, chatclient.New(srv), srv.Name, model, numCtx)
 	}
 
 	// Обезличивание скана с моделью: нужны сервер, модель, песочница

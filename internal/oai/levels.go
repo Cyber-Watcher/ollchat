@@ -24,7 +24,13 @@ import (
 // знает. Модель, которая его принимает, выдаст на пробу один токен.
 const probeEffort = "max"
 
-var supportedTypes = regexp.MustCompile(`Supported types are ([^.\\"]+)`)
+// unknownEffort — слово, которое не уровень ни у одного движка.
+const unknownEffort = "ollchat-probe"
+
+var (
+	supportedTypes = regexp.MustCompile(`Supported types are ([^.\\"]+)`)
+	useList        = regexp.MustCompile(`unknown reasoning effort '[^']*': use ([^.\\"]+)`)
+)
 
 // effortRank — порядок показа уровней; незнакомые идут после, как пришли.
 var effortRank = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -43,14 +49,42 @@ func SortEfforts(levels []string) {
 // ThinkLevels выясняет у сервера уровни модели и умолчание. Пустые значения —
 // не узнали; это не ошибка.
 func (c *Client) ThinkLevels(ctx context.Context, model string) (levels []string, def string) {
-	if levels = c.propsLevels(ctx); len(levels) == 0 {
+	if levels, def = c.listedLevels(ctx, model); len(levels) == 0 {
+		levels = c.propsLevels(ctx)
+	}
+	if len(levels) == 0 {
 		levels = c.gatewayLevels(ctx, model)
 	}
 	if len(levels) == 0 {
 		levels, def = c.probeLevels(ctx, model)
 	}
+	// «none» — это «не рассуждать»: для него у клиента есть свой выключатель.
+	levels = slices.DeleteFunc(levels, func(s string) bool { return s == "none" })
 	SortEfforts(levels)
 	return levels, def
+}
+
+// listedLevels — уровни из самого списка моделей: Basalt кладёт в /v1/models
+// объект reasoning с перечнем и умолчанием (снято вживую на Spark, этап 136).
+func (c *Client) listedLevels(ctx context.Context, model string) ([]string, string) {
+	var p struct {
+		Data []struct {
+			ID        string `json:"id"`
+			Reasoning struct {
+				Efforts []string `json:"supported_efforts"`
+				Default string   `json:"default_effort"`
+			} `json:"reasoning"`
+		} `json:"data"`
+	}
+	if !c.getRoot(ctx, "/v1/models", &p) {
+		return nil, ""
+	}
+	for _, d := range p.Data {
+		if d.ID == model {
+			return d.Reasoning.Efforts, d.Reasoning.Default
+		}
+	}
+	return nil, ""
 }
 
 // getRoot читает JSON с пути от корня сервера: /props и /model_group/info
@@ -111,10 +145,36 @@ func (c *Client) probeLevels(ctx context.Context, model string) ([]string, strin
 		body["user"] = c.user
 	}
 	r := c.probe(ctx, body)
-	if r.err != nil || r.code != http.StatusBadRequest {
+	if r.err != nil {
 		return nil, ""
 	}
-	return parseSupportedTypes(string(r.body))
+	if r.code == http.StatusBadRequest {
+		return parseSupportedTypes(string(r.body))
+	}
+	if r.code != http.StatusOK {
+		return nil, ""
+	}
+	// Уровень пробы принят. Strata называет свой список только в отказе на
+	// слово, которого нет ни у кого (снято вживую на Spark, этап 136).
+	body["reasoning_effort"] = unknownEffort
+	if r = c.probe(ctx, body); r.err != nil || r.code != http.StatusBadRequest {
+		return nil, ""
+	}
+	return parseUseList(string(r.body)), ""
+}
+
+// parseUseList разбирает «unknown reasoning effort 'x': use none, low or high».
+func parseUseList(body string) (levels []string) {
+	m := useList.FindStringSubmatch(body)
+	if m == nil {
+		return nil
+	}
+	for _, part := range strings.Split(strings.ReplaceAll(m[1], " or ", ","), ",") {
+		if words := strings.Fields(part); len(words) == 1 {
+			levels = append(levels, words[0])
+		}
+	}
+	return levels
 }
 
 // parseSupportedTypes разбирает «… Supported types are xhigh (default), medium,

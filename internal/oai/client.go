@@ -17,6 +17,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -325,5 +326,30 @@ func (c *Client) Models(ctx context.Context) ([]Model, error) {
 		}
 		out = append(out, m)
 	}
+	if slices.ContainsFunc(out, func(m Model) bool { return m.ContextLength == 0 }) {
+		out = c.loadedWindow(ctx, out)
+	}
 	return out, nil
+}
+
+// loadedWindow — окно загруженной модели из /v1/model (TabbyAPI, движок
+// ExLlamaV3): в его списке /v1/models перечислены все каталоги весов с
+// max_model_len: null, а окно запуска названо только здесь. Нет такого пути —
+// список возвращается как есть.
+func (c *Client) loadedWindow(ctx context.Context, list []Model) []Model {
+	var one struct {
+		ID         string `json:"id"`
+		Parameters struct {
+			MaxSeqLen lenientInt `json:"max_seq_len"`
+		} `json:"parameters"`
+	}
+	if !c.getRoot(ctx, "/v1/model", &one) || one.ID == "" || one.Parameters.MaxSeqLen <= 0 {
+		return list
+	}
+	n := int(one.Parameters.MaxSeqLen)
+	if i := slices.IndexFunc(list, func(m Model) bool { return m.ID == one.ID }); i >= 0 {
+		list[i].ContextLength = n
+		return list
+	}
+	return append(list, Model{ID: one.ID, ContextLength: n})
 }

@@ -26,6 +26,9 @@ func TestThinkLevels(t *testing.T) {
 		refuse string
 		levels []string
 		def    string
+		// list — ответ /v1/models; unknown — отказ на слово, не являющееся уровнем.
+		list    string
+		unknown string
 	}{
 		{name: "llama-server: /props", props: `{"chat_template_caps":{"reasoning_effort_levels":["low","high"]}}`,
 			levels: []string{"low", "high"}},
@@ -37,10 +40,22 @@ func TestThinkLevels(t *testing.T) {
 			levels: []string{"low", "medium", "xhigh"}, def: "xhigh"},
 		{name: "уровень пробы принят", status: http.StatusOK, refuse: `{}`},
 		{name: "отказ другими словами", status: http.StatusBadRequest, refuse: `{"error":"bad effort"}`},
+		{name: "Basalt: уровни в списке моделей", list: `{"data":[{"id":"m","reasoning":{` +
+			`"supported_efforts":["xhigh","medium","low","none"],"default_effort":"xhigh"}}]}`,
+			levels: []string{"low", "medium", "xhigh"}, def: "xhigh"},
+		{name: "Strata: список в отказе на неизвестное слово", status: http.StatusOK, refuse: `{}`,
+			unknown: `{"error":{"message":"unknown reasoning effort 'ollchat-probe': use none, low, medium or high"}}`,
+			levels:  []string{"low", "medium", "high"}},
 	}
 	for _, c := range cases {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
+			case "/v1/models":
+				if c.list == "" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_, _ = io.WriteString(w, c.list)
 			case "/props":
 				if c.props == "" {
 					w.WriteHeader(http.StatusNotFound)
@@ -56,7 +71,13 @@ func TestThinkLevels(t *testing.T) {
 			case "/v1/chat/completions":
 				var body map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&body)
-				if body["reasoning_effort"] != probeEffort || body["max_tokens"] != float64(1) {
+				if body["reasoning_effort"] == unknownEffort && c.unknown != "" {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, c.unknown)
+					return
+				}
+				if (body["reasoning_effort"] != probeEffort && body["reasoning_effort"] != unknownEffort) ||
+					body["max_tokens"] != float64(1) {
 					t.Errorf("%s: тело пробы %v", c.name, body)
 				}
 				w.WriteHeader(c.status)
